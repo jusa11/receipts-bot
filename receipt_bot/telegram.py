@@ -208,16 +208,25 @@ class TelegramBot:
                     self._api("answerCallbackQuery", {"callback_query_id": query_id, "text": "Нельзя подтвердить чек без позиций"})
                 return
             self.storage.write_json(receipt_id, "approved-result.json", approved)
-            self._edit_markup(chat_id, message["message_id"])
-            if query_id:
-                self._api("answerCallbackQuery", {"callback_query_id": query_id})
-                query_id = None
             record["confirmed_at"] = datetime.now(timezone.utc).isoformat()
+            if self.settings.google_sheets_spreadsheet_id:
+                record.update({"status": "write_pending", "error": None})
+            else:
+                record.update({"status": "confirmed", "error": None})
+            self.storage.write_json(receipt_id, "receipt.json", record)
+            if query_id:
+                try:
+                    self._api("answerCallbackQuery", {"callback_query_id": query_id})
+                except Exception:
+                    logger.warning("Could not acknowledge confirmation callback; receipt_id=%s", receipt_id, exc_info=True)
+                query_id = None
+            try:
+                self._edit_markup(chat_id, message["message_id"])
+            except Exception:
+                logger.warning("Could not clear review buttons; continuing confirmation; receipt_id=%s", receipt_id, exc_info=True)
             if self.settings.google_sheets_spreadsheet_id:
                 await self._write_approved_receipt(chat_id, receipt_id, record, approved)
             else:
-                record["status"] = "confirmed"
-                self.storage.write_json(receipt_id, "receipt.json", record)
                 self._send(chat_id, f"Чек {receipt_id} подтверждён. Принято позиций: {len(accepted)}. Данные сохранены локально; Google Sheets не настроен.")
         elif action == "cancel":
             record.update({"status": "cancelled", "cancelled_at": datetime.now(timezone.utc).isoformat()})
@@ -364,7 +373,7 @@ class TelegramBot:
             if (
                 not record
                 or record.get("telegram_chat_id") != chat_id
-                or record.get("status") not in {"confirmed", "write_failed", "write_pending"}
+                or record.get("status") not in {"confirmed", "review_pending", "write_failed", "write_pending"}
                 or not isinstance(approved, dict)
             ):
                 self._send(chat_id, "Не нашёл подтверждённый чек для первой записи или безопасного повтора.")
