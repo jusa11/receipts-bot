@@ -1,0 +1,16 @@
+.git
+.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+.env
+.env.*
+!.env.example
+secrets
+data
+*.xlsx
+*.xls
+*.xlsm
+*.log
+.pytest_cache
+.coverage

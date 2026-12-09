@@ -19,6 +19,30 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(key, value)
 
 
+def load_allowed_telegram_user_ids() -> frozenset[int]:
+    """Load the Telegram allowlist fail-closed, preferring an explicit .env value."""
+    dotenv_path = Path(".env")
+    configured_value: str | None = None
+    if dotenv_path.is_file():
+        for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            if key.strip() == "ALLOWED_TELEGRAM_USER_IDS":
+                configured_value = value.strip()
+                if configured_value[:1] in ("'", '"') and configured_value[-1:] == configured_value[:1]:
+                    configured_value = configured_value[1:-1]
+                break
+    raw_ids = (configured_value if configured_value is not None else os.getenv("ALLOWED_TELEGRAM_USER_IDS", "")).strip()
+    if not raw_ids:
+        return frozenset()
+    try:
+        return frozenset(int(item.strip()) for item in raw_ids.split(",") if item.strip())
+    except ValueError as exc:
+        raise ValueError("ALLOWED_TELEGRAM_USER_IDS должен содержать числовые ID через запятую") from exc
+
+
 @dataclass(frozen=True)
 class Settings:
     telegram_bot_token: str
@@ -43,19 +67,12 @@ def load_settings() -> Settings:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     api_key = os.getenv("YANDEX_API_KEY", "").strip()
     folder_id = os.getenv("YANDEX_FOLDER_ID", "").strip()
-    raw_ids = os.getenv("ALLOWED_TELEGRAM_USER_IDS", "").strip()
+    allowed_ids = load_allowed_telegram_user_ids()
     if not token:
         raise ValueError("Заполните TELEGRAM_BOT_TOKEN в .env")
-    if not raw_ids:
-        raise ValueError("Заполните ALLOWED_TELEGRAM_USER_IDS в .env; пустой allowlist запрещён")
     if not api_key or not folder_id:
         raise ValueError("Заполните YANDEX_API_KEY и YANDEX_FOLDER_ID в .env")
-    try:
-        allowed_ids = frozenset(int(item.strip()) for item in raw_ids.split(",") if item.strip())
-    except ValueError as exc:
-        raise ValueError("ALLOWED_TELEGRAM_USER_IDS должен содержать числовые ID через запятую") from exc
-    if not allowed_ids:
-        raise ValueError("В ALLOWED_TELEGRAM_USER_IDS должен быть хотя бы один ID")
+    # An empty allowlist is a valid fail-closed state: the bot starts but denies everyone.
 
     try:
         max_image_bytes = int(os.getenv("MAX_IMAGE_BYTES", "10485760"))

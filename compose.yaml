@@ -1,0 +1,19 @@
+services:
+  receipt-bot:
+    build: .
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /app/data
+      CATEGORIES_PATH: /app/receipt_bot/data/categories.json
+    volumes:
+      - ./data:/app/data
+      - ./secrets:/app/secrets:ro
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
