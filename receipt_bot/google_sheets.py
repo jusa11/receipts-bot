@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
+from functools import wraps
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -46,7 +48,7 @@ EXPECTED_EXPENSE_HEADERS = [
     "Сумма факт",
     "Персона",
     "Примечание",
-    "Внесено в ТГ?",
+    "Способ внесения",
     "Автор",
 ]
 EXPENSE_AUTHORS = ["Карман", "Соня"]
@@ -70,6 +72,15 @@ class WriteExpenseResult:
     already_written: bool = False
 
 
+def _serialize_sheet_write(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._write_lock:
+            return method(self, *args, **kwargs)
+
+    return wrapped
+
+
 class GoogleSheetsClient:
     """Sheets v4 client; all receipt writes happen in one atomic batchUpdate."""
 
@@ -85,6 +96,7 @@ class GoogleSheetsClient:
         self.spreadsheet_id = spreadsheet_id
         self.service_account_file = service_account_file
         self.timeout = timeout
+        self._write_lock = threading.RLock()
         if session is None:
             try:
                 from google.auth.transport.requests import AuthorizedSession
@@ -296,6 +308,7 @@ class GoogleSheetsClient:
         rows = self._values(f"'{PRODUCTS_TAB}'!K{start_row}:N{end_row}")
         return rows + [[] for _ in range(count - len(rows))]
 
+    @_serialize_sheet_write
     def write_receipt(
         self,
         receipt_id: str,
@@ -382,6 +395,7 @@ class GoogleSheetsClient:
         self._request("POST", ":batchUpdate", body={"requests": requests})
         return WriteReceiptResult(rows=tuple(range(first_row, last_row + 1)), warnings=tuple(mapping_warnings))
 
+    @_serialize_sheet_write
     def write_expense(self, expense_id: str, expense: Mapping[str, Any]) -> WriteExpenseResult:
         """Append one confirmed expense to «Кредит» without touching other columns or sheets."""
         if not re.fullmatch(r"-?\d+_\d+", expense_id):
@@ -424,7 +438,7 @@ class GoogleSheetsClient:
             amount,
             expense["person"],
             note.strip(),
-            "Да",
+            "Веб" if expense.get("source") == "web" else "ТГ",
             expense["author"],
         ]
         requests = [

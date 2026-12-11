@@ -47,6 +47,7 @@ def load_allowed_telegram_user_ids() -> frozenset[int]:
 class Settings:
     telegram_bot_token: str
     allowed_telegram_user_ids: frozenset[int]
+    web_password: str
     yandex_api_key: str
     yandex_folder_id: str
     yandex_ocr_model: str
@@ -93,6 +94,7 @@ def load_settings() -> Settings:
     return Settings(
         telegram_bot_token=token,
         allowed_telegram_user_ids=allowed_ids,
+        web_password=os.getenv("WEB_PASSWORD", "").strip(),
         yandex_api_key=api_key,
         yandex_folder_id=folder_id,
         yandex_ocr_model=os.getenv("YANDEX_OCR_MODEL", "page").strip() or "page",

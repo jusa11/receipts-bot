@@ -6,6 +6,8 @@ services:
     environment:
       DATA_DIR: /app/data
       CATEGORIES_PATH: /app/receipt_bot/data/categories.json
+    ports:
+      - "8000:8000"
     volumes:
       - ./data:/app/data
       - ./secrets:/app/secrets:ro

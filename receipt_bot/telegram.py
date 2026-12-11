@@ -5,6 +5,7 @@ import calendar
 import logging
 import json
 import re
+import threading
 import time
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -51,6 +52,7 @@ class TelegramBot:
         self.ocr = YandexVisionOcr(settings)
         self.parser = YandexReceiptParser(settings)
         self.sheets: GoogleSheetsClient | None = None
+        self._sheets_init_lock = threading.Lock()
         self.base_url = f"{TELEGRAM_API}/bot{settings.telegram_bot_token}"
         self.unauthorized_notified: set[int] = set()
 
@@ -119,11 +121,13 @@ class TelegramBot:
         if not self.settings.google_sheets_spreadsheet_id or not self.settings.google_service_account_file:
             raise GoogleSheetsError("Google Sheets не настроен в .env")
         if self.sheets is None:
-            self.sheets = GoogleSheetsClient(
-                self.settings.google_sheets_spreadsheet_id,
-                self.settings.google_service_account_file,
-                timeout=self.settings.http_timeout_seconds,
-            )
+            with self._sheets_init_lock:
+                if self.sheets is None:
+                    self.sheets = GoogleSheetsClient(
+                        self.settings.google_sheets_spreadsheet_id,
+                        self.settings.google_service_account_file,
+                        timeout=self.settings.http_timeout_seconds,
+                    )
         return self.sheets
 
     async def _write_approved_receipt(
@@ -478,7 +482,7 @@ class TelegramBot:
             f"Наименование: {expense.get('name') or 'не указано'}",
             f"Сумма факт: {amount_text}",
             f"Персона: {expense.get('person') or 'не выбрана'}",
-            "Внесено в ТГ?: Да",
+            "Способ внесения: ТГ",
             f"Автор: {expense.get('author') or 'не выбран'}",
             f"Примечание: {expense.get('note') or '—'}",
             "",
@@ -746,7 +750,7 @@ class TelegramBot:
             if draft.get("stage") != "confirm":
                 raise ValueError("Трата ещё не готова к подтверждению")
             fields = draft.get("fields", {})
-            record = {**fields, "expense_id": expense_id, "chat_id": chat_id, "day_serial": draft["day_serial"], "status": "draft"}
+            record = {**fields, "expense_id": expense_id, "chat_id": chat_id, "day_serial": draft["day_serial"], "source": "telegram", "status": "draft"}
             self.expense_storage.write_record(expense_id, record)
             await self._write_expense_record(chat_id, record, draft=draft)
         elif action == "retry":
